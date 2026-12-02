@@ -1,0 +1,354 @@
+// Diamond Finder: interface. Gegevens staan lokaal in deze browser (localStorage).
+(function () {
+  'use strict';
+  const KEY = 'df.deals.v5', SKEY = 'df.instellingen.v1';
+  const $ = s => document.querySelector(s);
+  const app = $('#app');
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const bevestig = (knop, tekst, actie) => { if (knop.dataset.zeker) return actie(); knop.dataset.zeker = '1'; const oud = knop.textContent; knop.textContent = tekst; setTimeout(() => { delete knop.dataset.zeker; knop.textContent = oud; }, 4000); };
+  const toon = (knop, tekst) => { if (knop) knop.textContent = tekst; };
+  const eur = n => n == null ? '–' : (n < 0 ? '−€' : '€') + Math.abs(Math.round(n)).toLocaleString('nl-NL');
+
+  function lees(k, def) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch { return def; } }
+  function schrijf(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* opslaan niet mogelijk in deze browser */ } }
+
+  let deals = lees(KEY, null);
+  if (!deals) { deals = JSON.parse(JSON.stringify(self.DEMO_DEALS)); schrijf(KEY, deals); }
+  let inst = Object.assign({ naam: '', meldDrempel: 7, kmPrijs: DF.DEFAULTS.kmPrijs, handelingUren: DF.DEFAULTS.handelingUren }, lees(SKEY, {}));
+  const opt = () => Object.assign({}, DF.DEFAULTS, { kmPrijs: +inst.kmPrijs, handelingUren: +inst.handelingUren });
+  const bereken = d => DF.beoordeel(d, new Date(), opt());
+  const sKlas = s => s >= 7 ? 's-hi' : s >= 5 ? 's-mid' : 's-lo';
+  const bewaar = () => { if (!gedeeld) schrijf(KEY, deals); };
+  // Gedeelde lijst (alleen in de online proef): elke deal is één document in 'deals'.
+  let gedeeld = null, gedeeldStatus = '';
+  const opslaan = async d => { bewaar(); if (!gedeeld) return; try { await gedeeld.collection('deals').doc(d.id).set(JSON.parse(JSON.stringify(d))); } catch (e) { gedeeldStatus = 'Opslaan in de gedeelde lijst lukte niet (' + (e && e.code || 'fout') + ').'; route(); } };
+  const verwijder = async id => { deals = deals.filter(x => x.id !== id); bewaar(); if (gedeeld) { try { await gedeeld.collection('deals').doc(id).delete(); } catch { /* volgende snapshot herstelt */ } } };
+  const STATUSSEN = ['nieuw', 'uitgezocht', 'verkoper benaderd', 'gekocht', 'verkocht', 'overgeslagen'];
+  const OUD = { bekeken: 'uitgezocht', afgewezen: 'overgeslagen' };
+  deals.forEach(d => { if (OUD[d.status]) d.status = OUD[d.status]; if (!STATUSSEN.includes(d.status)) d.status = 'nieuw'; });
+  const bereik = (a, b, f = eur) => a === b ? f(a) : `${f(a)} tot ${f(b)}`;
+
+  // ---------- Overzicht ----------
+  let filter = { min: 0, status: 'actief', q: '', sort: 'score' };
+  const SORT = { score: (a, b) => (b.r.winst == null ? -1 : b.r.score) - (a.r.winst == null ? -1 : a.r.score), winst: (a, b) => (b.r.winst ?? -1e9) - (a.r.winst ?? -1e9), uur: (a, b) => (b.r.perUur ?? -1e9) - (a.r.perUur ?? -1e9), km: (a, b) => (a.r.enkelKm ?? 1e9) - (b.r.enkelKm ?? 1e9), nieuw: (a, b) => String(b.d.toegevoegd).localeCompare(String(a.d.toegevoegd)) };
+  const dagen = r => r.verkoopDagen[0] === r.verkoopDagen[1] ? r.verkoopDagen[0] + ' d' : r.verkoopDagen[0] + '–' + r.verkoopDagen[1] + ' d';
+  const zeker = (d, r) => d.verkoopprijsHandmatig > 0 ? 'laag' : r.schatting.zekerheidLabel;
+  const pill = st => `<span class="pill ${st.replace(' ', '-')}">${esc(st)}</span>`;
+  const advKnop = (d, tekst = 'Advertentie') => d.url ? `<a class="btn" href="${esc(d.url)}" target="_blank" rel="noopener">${tekst} <span aria-hidden="true">↗</span></a>` : '';
+
+  function lijst() {
+    const alle = deals.map(d => ({ d, r: bereken(d) }));
+    const actief = alle.filter(x => !['overgeslagen', 'verkocht'].includes(x.d.status));
+    const rijen = alle
+      .filter(x => filter.min === 0 || (x.r.winst != null && x.r.score >= filter.min))
+      .filter(x => filter.status === 'alle' || (filter.status === 'actief' ? !['overgeslagen', 'verkocht'].includes(x.d.status) : x.d.status === filter.status))
+      .filter(x => !filter.q || (x.d.titel + ' ' + x.d.plaats + ' ' + x.d.platform).toLowerCase().includes(filter.q.toLowerCase()))
+      .sort(SORT[filter.sort]);
+    const beste = actief.filter(x => x.r.winst != null).sort((a, b) => b.r.score - a.r.score)[0];
+    const potentieel = actief.reduce((s, x) => s + (x.r.winst > 0 ? x.r.winst : 0), 0);
+    const chips = [['actief', 'Actief'], ['nieuw', 'Nieuw'], ['uitgezocht', 'Uitgezocht'], ['verkoper benaderd', 'Benaderd'], ['gekocht', 'Gekocht'], ['verkocht', 'Verkocht'], ['overgeslagen', 'Overgeslagen'], ['alle', 'Alles']];
+    app.innerHTML = `
+      <div class="sum">
+        <div class="tile"><b>${actief.length}</b><span>actieve deals</span></div>
+        <div class="tile"><b>${beste ? beste.r.score.toFixed(1) : '–'}</b><span>beste score</span></div>
+        <div class="tile"><b class="pos">~${eur(potentieel)}</b><span>mogelijke winst</span></div>
+      </div>
+      ${gedeeldStatus ? `<div class="warn" style="margin-bottom:12px">${esc(gedeeldStatus)}</div>` : ''}
+      ${gedeeld && !inst.naam ? `<div class="card naamkaart" style="margin-bottom:12px"><b>Wie ben jij?</b> <span class="note">Dan zien jullie bij elke statuswijziging wie het deed.</span><div class="bar" style="margin-bottom:0"><input id="wie" placeholder="Je voornaam" style="flex:1;min-width:140px"><button id="wieOk">Opslaan</button></div></div>` : ''}
+      <div class="zoekrij"><input id="zoek" type="search" placeholder="Zoek op merk, model of plaats" value="${esc(filter.q)}"><select id="sort" aria-label="Sorteren"><option value="score">Beste score</option><option value="winst">Hoogste winst</option><option value="uur">Hoogste €/uur</option><option value="km">Dichtstbij</option><option value="nieuw">Nieuwste</option></select></div>
+      <div class="filters" role="toolbar" aria-label="Filter op status">
+        ${chips.map(([v, t]) => `<button class="fchip ${filter.status === v ? 'on' : ''}" data-st="${v}">${t}</button>`).join('')}
+        <button class="fchip ${filter.min === 7 ? 'on' : ''}" data-min="7">Score 7+</button>
+      </div>
+      <div class="cards">
+      ${rijen.map(({ d, r }) => `
+        <article class="card deal" data-id="${esc(d.id)}">
+          <div class="dtop">
+            <div class="score ${r.winst == null ? 's-lo' : sKlas(r.score)}">${r.winst == null ? '?' : r.score.toFixed(1)}</div>
+            <div style="flex:1">
+              <h3>${esc(d.titel)}</h3>
+              <div class="meta">${esc(d.platform)} · ${esc(d.plaats || 'plaats onbekend')}${r.enkelKm != null ? ` · ${r.enkelKm} km` : ''} · vraag ${eur(d.vraagprijs)} ${pill(d.status)}</div>
+            </div>
+            ${fotos(d)[0] ? `<img class="thumb" src="${esc(fotos(d)[0])}" alt="" loading="lazy">` : ''}
+          </div>
+          ${r.winst == null ? `<div class="todo">Nog uitzoeken: geen vergelijkingsprijzen, dus geen schatting.</div>` : `
+          <div class="big"><b class="${r.winst > 0 ? 'pos' : 'neg'}">~${eur(r.winst)}</b><span>netto winst</span><small>${bereik(r.winstLaag, r.winstHoog)}</small></div>
+          <div class="stats">
+            <div class="stat"><b>~${eur(r.perUur)}</b><span>per uur</span></div>
+            <div class="stat"><b>${r.uren.toFixed(1)} u</b><span>werk + rijden</span></div>
+            <div class="stat"><b>${dagen(r)}</b><span>verkooptijd</span></div>
+            <div class="stat"><b>${zeker(d, r)}</b><span>zekerheid</span></div>
+          </div>
+          <p class="why">${esc(r.onderbouwing)}</p>`}
+          <div class="acts">${advKnop(d)}<a class="btn ghost" href="#/deal/${esc(d.id)}">Details</a></div>
+        </article>`).join('') || '<div class="card note">Geen deals met dit filter.</div>'}
+      </div>`;
+    app.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { filter.status = b.dataset.st; lijst(); });
+    $('#sort').value = filter.sort; $('#sort').onchange = e => { filter.sort = e.target.value; lijst(); };
+    let zt; $('#zoek').oninput = e => { clearTimeout(zt); zt = setTimeout(() => { filter.q = e.target.value; const pos = e.target.selectionStart; lijst(); const z = $('#zoek'); z.focus(); try { z.setSelectionRange(pos, pos); } catch {} }, 250); };
+    if ($('#wieOk')) $('#wieOk').onclick = () => { const v = $('#wie').value.trim(); if (!v) return; inst.naam = v; schrijf(SKEY, inst); lijst(); };
+    app.querySelectorAll('[data-min]').forEach(b => b.onclick = () => { filter.min = filter.min ? 0 : 7; lijst(); });
+    app.querySelectorAll('.deal').forEach(el => el.onclick = e => { if (!e.target.closest('a,button')) location.hash = '#/deal/' + el.dataset.id; });
+  }
+
+  // ---------- Foto's ----------
+  const MAXFOTO = 4;
+  const fotoOk = f => typeof f === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(f);
+  const fotos = d => (Array.isArray(d.fotos) ? d.fotos : []).filter(fotoOk);
+  function verklein(file, max = 640) {
+    return new Promise((ok, fout) => {
+      const url = URL.createObjectURL(file), img = new Image();
+      img.onload = () => { const k = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.7)); };
+      img.onerror = () => { URL.revokeObjectURL(url); fout(new Error('geen afbeelding')); };
+      img.src = url;
+    });
+  }
+
+  // ---------- Detail ----------
+  function bandBalk(r) {
+    const lo = Math.min(r.winstLaag, 0), hi = Math.max(r.winstHoog, 0) || 1, span = hi - lo || 1;
+    const x = v => ((v - lo) / span) * 100;
+    return `<div class="range" aria-label="Winst tussen ${eur(r.winstLaag)} en ${eur(r.winstHoog)}">
+      <i class="${r.winst < 0 ? 'neg' : ''}" style="left:${x(r.winstLaag)}%;width:${x(r.winstHoog) - x(r.winstLaag)}%"></i>
+      ${lo < 0 ? `<span class="nul" style="left:${x(0)}%"></span>` : ''}
+      <em style="left:${x(r.winst)}%"></em>
+      <span class="lbl top" style="left:${Math.min(88, Math.max(12, x(r.winst)))}%">verwacht ~${eur(r.winst)}</span>
+      <span class="lbl" style="left:${Math.max(8, x(r.winstLaag))}%">${eur(r.winstLaag)}</span>
+      <span class="lbl" style="left:${Math.min(92, x(r.winstHoog))}%">${eur(r.winstHoog)}</span>
+    </div>`;
+  }
+
+  function detail(id) {
+    const d = deals.find(x => x.id === id);
+    if (!d) return (location.hash = '#/');
+    const r = bereken(d), s = r.schatting;
+    const handmatig = d.verkoopprijsHandmatig > 0;
+    const geenData = r.winst == null;
+    app.innerHTML = `
+      <a class="back" href="#/">← Alle deals</a>
+      <section class="card hero">
+        <div class="dtop">
+          <div class="score ${geenData ? 's-lo' : sKlas(r.score)}">${geenData ? '?' : r.score.toFixed(1)}</div>
+          <div style="flex:1"><h2>${esc(d.titel)}</h2>
+            <div class="meta">${esc(d.platform)} · ${esc(d.plaats || '?')}${r.enkelKm != null ? ` · ${r.enkelKm} km` : ''} · toegevoegd ${new Date(d.toegevoegd).toLocaleString('nl-NL', { dateStyle: 'short', timeStyle: 'short' })}${d.door ? ' door ' + esc(d.door) : ''}</div>
+          </div>
+        </div>
+        ${geenData ? `<div class="todo">Nog uitzoeken: voeg via Bewerken vergelijkingsprijzen of een eigen verkoopprijs toe.</div>` : `
+        <div class="big"><b class="${r.winst > 0 ? 'pos' : 'neg'}" style="font-size:40px">~${eur(r.winst)}</b><span>verwachte nettowinst</span></div>
+        ${bandBalk(r)}
+        <div class="stats">
+          <div class="stat"><b>~${eur(r.perUur)}</b><span>per uur (${bereik(r.perUurLaag, r.perUurHoog)})</span></div>
+          <div class="stat"><b>${r.uren.toFixed(1)} u</b><span>totale tijd</span></div>
+          <div class="stat"><b>${dagen(r)}</b><span>verkooptijd${d.verkoopDagenHandmatig > 0 ? ' (eigen)' : ''}</span></div>
+          <div class="stat"><b>${r.marge ?? '–'}%</b><span>marge</span></div>
+        </div>`}
+        <p class="why">${esc(r.onderbouwing)}</p>
+        ${d.notitie ? `<div class="warn"><b>Notitie:</b> ${esc(d.notitie)}</div>` : ''}
+        <div class="acts">${advKnop(d, 'Naar advertentie')}<a class="btn ghost" href="#bericht-kaart" id="naarBericht">Bericht aan verkoper</a><button class="ghost" id="bewerk">Bewerken</button></div>
+      </section>
+      <section class="card" style="margin-top:12px">
+        <h2 class="k">Foto's</h2>
+        ${fotos(d).length ? `<div class="fotos">${fotos(d).map((f, i) => `<figure><img src="${esc(f)}" alt="Foto ${i + 1}" data-groot="${i}"><button class="ghost fotoweg" data-weg="${i}" aria-label="Foto verwijderen">×</button></figure>`).join('')}</div>` : `<p class="note" style="margin-top:0">Nog geen foto's. Voeg bijvoorbeeld een screenshot van de advertentie toe.</p>`}
+        ${fotos(d).length < MAXFOTO ? `<label class="btn ghost" style="margin-top:10px">+ Foto toevoegen<input type="file" id="fotoIn" accept="image/*" multiple hidden></label>` : ''}
+        <span class="note" id="fotoTekst"></span>
+      </section>
+      <section class="card" style="margin-top:12px">
+        <h2 class="k">Status</h2>
+        <div class="seg">${STATUSSEN.map(x => `<button data-status="${x}" class="${x === d.status ? 'on' : ''}">${x}</button>`).join('')}</div>
+        ${d.statusOp ? `<p class="note" style="margin:8px 0 0">Laatst gewijzigd ${new Date(d.statusOp).toLocaleString('nl-NL', { dateStyle: 'short', timeStyle: 'short' })}${d.statusDoor ? ' door ' + esc(d.statusDoor) : ''}.</p>` : ''}
+      </section>
+      <div class="det">
+        <section class="card">
+          <h2 class="k">Rekensom</h2>
+          <table class="bon">
+            <tr><td>Verkoopprijs ${handmatig ? '<span class="sub">(eigen schatting)</span>' : ''}<br><span class="sub">${r.verkoopprijs ? (handmatig ? bereik(Math.round(r.verkoopprijs * 0.8), Math.round(r.verkoopprijs * 1.2)) : bereik(s.laag, s.hoog)) : 'onbekend'}</span></td><td>~${eur(r.verkoopprijs)}</td></tr>
+            <tr><td>Aankoop (vraagprijs)</td><td>− ${eur(d.vraagprijs)}</td></tr>
+            <tr><td>Brandstof <span class="sub">${d.brandstofHandmatig > 0 ? '(eigen bedrag)' : `${r.retourKm ?? '?'} km retour`}</span></td><td>− ${eur(r.kosten.brandstof)}</td></tr>
+            <tr><td>Reparaties <span class="sub">(schatting)</span></td><td>− ${eur(r.kosten.reparatie)}</td></tr>
+            <tr><td>Verzending</td><td>− ${eur(r.kosten.verzending)}</td></tr>
+            <tr><td>Platformkosten</td><td>− ${eur(r.kosten.platform)}</td></tr>
+            <tr class="tot"><td>Netto winst</td><td class="${r.winst > 0 ? 'pos' : 'neg'}">~${eur(r.winst)}</td></tr>
+          </table>
+          <h2 class="k" style="margin-top:16px">Tijd</h2>
+          <table class="bon">
+            <tr><td>Rijden <span class="sub">${r.enkelKm ?? '?'} km enkel, vanaf ${esc(DF.HOME.naam)}</span></td><td>${r.reisUren != null ? Math.round(r.reisUren * 60) + ' min' : '?'}</td></tr>
+            <tr><td>Werk <span class="sub">bekijken, schoonmaken, advertentie, verkoop${d.extraUren ? ', reparatie' : ''}</span></td><td>${(r.uren - (r.reisUren || 0)).toFixed(1)} u</td></tr>
+            <tr class="tot"><td>Totaal</td><td>${r.uren.toFixed(1)} u</td></tr>
+          </table>
+          <p class="note">Bedragen met ~ zijn schattingen, geen feiten. Kosten pas je aan via Bewerken (per deal) of Instellingen (tarief per km, werkuren).</p>
+        </section>
+        <section class="card">
+          <h2 class="k">Waar komt de schatting vandaan?</h2>
+          <p class="meta" style="margin:0">Zekerheid <b>${handmatig ? 'laag (eigen schatting)' : s.zekerheidLabel}</b>${s.n ? ` (${Math.round(s.zekerheid * 100)}%)` : ''}. ${esc(s.uitleg)}</p>
+          <div class="kv">
+            <div><b>${s.vraag && s.vraag.n ? `${s.vraag.n}× · mediaan ${eur(s.vraag.mediaan)}` : 'geen'}</b><span>vraagprijzen nu te koop</span></div>
+            <div><b>${s.vraag && s.vraag.n ? `${s.vraag.nieuwste}–${s.vraag.oudste} dagen` : '–'}</b><span>leeftijd vraagprijzen</span></div>
+            <div><b>${s.verkocht && s.verkocht.n ? `${s.verkocht.n}× · mediaan ${eur(s.verkocht.mediaan)}` : 'geen gevonden'}</b><span>echte verkopen</span></div>
+            <div><b>${s.verkocht && s.verkocht.n ? `${s.verkocht.nieuwste}–${s.verkocht.oudste} dagen` : '–'}</b><span>leeftijd verkopen</span></div>
+          </div>
+          ${s.n && !(s.verkocht && s.verkocht.n) ? '<div class="warn">Alleen vraagprijzen, geen echte verkopen: de schatting kan te hoog zijn.</div>' : ''}
+          <div class="scroll"><table class="comp"><tr><th>Prijs</th><th>Soort</th><th>Datum</th><th>Bron</th></tr>
+          ${(d.comps || []).slice().sort((a, b) => (a.soort === 'verkocht' ? 0 : 1) - (b.soort === 'verkocht' ? 0 : 1)).map(c => `<tr><td>${eur(c.prijs)}</td><td>${c.soort === 'verkocht' ? '<b>verkocht</b>' : 'vraag'}</td><td style="white-space:nowrap">${esc(c.datum)}</td><td>${esc(c.bron)}</td></tr>`).join('') || '<tr><td colspan="4">Geen vergelijkingen</td></tr>'}
+          </table></div>
+          ${r.scoreDelen.length ? `<h2 class="k" style="margin-top:16px">Opbouw score</h2><div class="bars">${r.scoreDelen.map(([n, v, m]) => `<div><span>${n}</span><span>${v.toFixed(1)} / ${m}</span></div><div class="meter"><i style="width:${(v / m) * 100}%"></i></div>`).join('')}</div>` : ''}
+        </section>
+      </div>
+      <section class="card" id="bericht-kaart" style="margin-top:12px">
+        <h2 class="k">Bericht aan verkoper</h2>
+        <p class="note" style="margin-top:0">Controleer en verstuur zelf via het platform. Voorgesteld openingsbod: <b>${eur(DF.voorstelBod(d.vraagprijs))}</b>.</p>
+        <textarea id="bericht">${esc(DF.conceptBericht(d, r))}</textarea>
+        <div class="bar"><button id="kopie">Kopiëren</button>${advKnop(d, 'Naar advertentie')}</div>
+      </section>
+      <div class="bar"><button class="ghost" id="weg" style="color:var(--bad)">Deal verwijderen</button></div>`;
+    $('#kopie').onclick = async () => { try { await navigator.clipboard.writeText($('#bericht').value); $('#kopie').textContent = 'Gekopieerd ✓'; } catch { $('#bericht').select(); } };
+    $('#naarBericht').onclick = e => { e.preventDefault(); $('#bericht-kaart').scrollIntoView({ behavior: 'smooth' }); };
+    app.querySelectorAll('[data-status]').forEach(b => b.onclick = () => { d.status = b.dataset.status; d.statusDoor = inst.naam; d.statusOp = new Date().toISOString(); opslaan(d); detail(id); });
+    $('#bewerk').onclick = () => location.hash = '#/bewerk/' + d.id;
+    app.querySelectorAll('[data-groot]').forEach(im => im.onclick = () => im.closest('figure').classList.toggle('groot'));
+    app.querySelectorAll('[data-weg]').forEach(b => b.onclick = e => bevestig(e.target, 'Zeker?', () => { const l = fotos(d); l.splice(+b.dataset.weg, 1); d.fotos = l; opslaan(d); detail(id); }));
+    if ($('#fotoIn')) $('#fotoIn').onchange = async e => {
+      const l = fotos(d), files = [...e.target.files].slice(0, MAXFOTO - l.length);
+      toon($('#fotoTekst'), 'Bezig…');
+      try { for (const f of files) l.push(await verklein(f)); d.fotos = l; opslaan(d); detail(id); }
+      catch { toon($('#fotoTekst'), 'Deze foto kon niet worden gelezen.'); }
+    };
+    $('#weg').onclick = e => bevestig(e.target, 'Nogmaals klikken om te verwijderen', () => { verwijder(d.id); location.hash = '#/'; });
+  }
+
+  // ---------- Toevoegen / bewerken ----------
+  function compRij(c = {}) {
+    return `<div class="row3 comp">
+      <div><label>Prijs €</label><input type="number" class="cp" value="${esc(c.prijs ?? '')}"></div>
+      <div><label>Soort</label><select class="cs"><option value="vraag" ${c.soort !== 'verkocht' ? 'selected' : ''}>vraag</option><option value="verkocht" ${c.soort === 'verkocht' ? 'selected' : ''}>verkocht</option></select></div>
+      <div><label>Datum</label><input type="date" class="cd" value="${esc(c.datum || new Date().toISOString().slice(0, 10))}"></div>
+      <div class="bron"><label>Bron</label><input class="cb" value="${esc(c.bron || '')}" placeholder="bv. Marktplaats, eBay verkocht"></div>
+      <div><button type="button" class="ghost small cx">✕</button></div></div>`;
+  }
+  function formulier(id) {
+    const d = id ? deals.find(x => x.id === id) : { platform: 'Marktplaats', verkoopkans: 'middel', reparatie: 0, verzending: 0, platformPct: 0, platformVast: 0, extraUren: 0, comps: [{}, {}] };
+    if (!d) return (location.hash = '#/');
+    app.innerHTML = `
+      <div class="card"><h2 style="margin-top:0">${id ? 'Deal bewerken' : 'Advertentie beoordelen'}</h2>
+        <label>Link naar advertentie (optioneel, vult platform en titel voor)</label>
+        <input id="url" value="${esc(d.url || '')}" placeholder="https://www.marktplaats.nl/v/…">
+        <p class="note">De app haalt de pagina niet zelf op. Neem prijs, plaats en details over uit de advertentie.</p>
+        <div class="row"><div><label>Titel</label><input id="titel" value="${esc(d.titel || '')}" required></div>
+          <div><label>Platform</label><input id="platform" value="${esc(d.platform || '')}" list="platforms"></div></div>
+        <datalist id="platforms">${['Marktplaats', '2dehands', 'Facebook Marketplace', 'Kleinanzeigen', 'eBay', 'Troostwijk', 'BVA Auctions', 'Catawiki'].map(p => `<option>${p}</option>`).join('')}</datalist>
+        <div class="row"><div><label>Vraagprijs €</label><input id="vraagprijs" type="number" value="${esc(d.vraagprijs ?? '')}"></div>
+          <div><label>Plaats</label><input id="plaats" value="${esc(d.plaats || '')}" list="plaatsen"></div></div>
+        <datalist id="plaatsen">${Object.keys(DF.PLAATSEN).map(p => `<option>${p.replace(/(^|\s)\S/g, c => c.toUpperCase())}</option>`).join('')}</datalist>
+        <div class="row"><div><label>Afstand enkele reis km (leeg = uit plaats)</label><input id="afstandKm" type="number" value="${esc(d.afstandKm || '')}"></div>
+          <div><label>Verkoopkans</label><select id="verkoopkans">${['hoog', 'middel', 'laag'].map(x => `<option ${x === d.verkoopkans ? 'selected' : ''}>${x}</option>`).join('')}</select></div></div>
+        <div class="row"><div><label>Reparaties €</label><input id="reparatie" type="number" value="${esc(d.reparatie)}"></div>
+          <div><label>Verzending €</label><input id="verzending" type="number" value="${esc(d.verzending)}"></div></div>
+        <div class="row"><div><label>Platformkosten % bij verkoop</label><input id="platformPct" type="number" value="${esc(d.platformPct)}"></div>
+          <div><label>Platformkosten vast €</label><input id="platformVast" type="number" value="${esc(d.platformVast)}"></div></div>
+        <div class="row"><div><label>Extra werkuren (reparatie e.d.)</label><input id="extraUren" type="number" step="0.5" value="${esc(d.extraUren)}"></div>
+          <div><label>Verkoopprijs handmatig € (optioneel)</label><input id="verkoopprijsHandmatig" type="number" value="${esc(d.verkoopprijsHandmatig || '')}"></div></div>
+        <div class="row"><div><label>Brandstof € (leeg = km × tarief uit Instellingen)</label><input id="brandstofHandmatig" type="number" value="${esc(d.brandstofHandmatig || '')}"></div>
+          <div><label>Verwachte verkooptijd dagen (leeg = uit verkoopkans)</label><input id="verkoopDagenHandmatig" type="number" value="${esc(d.verkoopDagenHandmatig || '')}"></div></div>
+      </div>
+      <div class="card"><h2 style="margin-top:0">Vergelijkbare prijzen</h2>
+        <p class="note">Voeg huidige vraagprijzen én recente verkoopprijzen toe (bv. eBay "verkochte items", veilinguitslagen, eigen verkopen). Meer en recentere vergelijkingen geven een zekerdere schatting.</p>
+        <div id="comps">${(d.comps || []).map(compRij).join('')}</div>
+        <button type="button" class="ghost small" id="plus">+ vergelijking</button>
+      </div>
+      <div class="bar"><button id="opslaan">Opslaan en beoordelen</button><button class="ghost" id="annuleer">Annuleren</button></div>`;
+    const koppel = () => app.querySelectorAll('.cx').forEach(b => b.onclick = () => b.closest('.comp').remove());
+    koppel();
+    $('#plus').onclick = () => { $('#comps').insertAdjacentHTML('beforeend', compRij()); koppel(); };
+    $('#url').onchange = e => { const l = DF.leesLink(e.target.value); if (!l) return; $('#platform').value = l.platform; if (!$('#titel').value) $('#titel').value = l.titel; };
+    $('#annuleer').onclick = () => history.back();
+    $('#opslaan').onclick = () => {
+      const num = k => +$('#' + k).value || 0;
+      const nieuw = Object.assign(d, {
+        url: $('#url').value.trim(), titel: $('#titel').value.trim() || 'Naamloze deal', platform: $('#platform').value.trim(),
+        vraagprijs: num('vraagprijs'), plaats: $('#plaats').value.trim(), afstandKm: num('afstandKm'), verkoopkans: $('#verkoopkans').value,
+        reparatie: num('reparatie'), verzending: num('verzending'), platformPct: num('platformPct'), platformVast: num('platformVast'),
+        extraUren: num('extraUren'), verkoopprijsHandmatig: num('verkoopprijsHandmatig'),
+        brandstofHandmatig: num('brandstofHandmatig'), verkoopDagenHandmatig: num('verkoopDagenHandmatig'),
+        comps: [...app.querySelectorAll('.comp')].map(r => ({ prijs: +r.querySelector('.cp').value || 0, soort: r.querySelector('.cs').value, datum: r.querySelector('.cd').value, bron: r.querySelector('.cb').value.trim() })).filter(c => c.prijs > 0),
+      });
+      if (!id) {
+        Object.assign(nieuw, { id: 'd' + Date.now(), toegevoegd: new Date().toISOString(), door: inst.naam, status: 'nieuw' });
+        deals.push(nieuw);
+        meld(nieuw);
+      }
+      opslaan(nieuw);
+      location.hash = '#/deal/' + nieuw.id;
+    };
+  }
+
+  // ---------- Meldingen (lokaal, op dit toestel) ----------
+  async function meld(d) {
+    const r = bereken(d);
+    if (r.score < inst.meldDrempel || !('Notification' in self) || Notification.permission !== 'granted') return;
+    const tekst = `Score ${r.score.toFixed(1)} · netto ${eur(r.winst)} · ${eur(r.perUur)}/u`;
+    try { const reg = await navigator.serviceWorker.ready; reg.showNotification('💎 Kansrijke deal: ' + d.titel, { body: tekst, icon: 'icon-192.png', data: { url: '#/deal/' + d.id } }); }
+    catch { new Notification('💎 Kansrijke deal: ' + d.titel, { body: tekst }); }
+  }
+
+  // ---------- Instellingen ----------
+  function instellingen() {
+    const perm = 'Notification' in self ? Notification.permission : 'niet ondersteund';
+    app.innerHTML = `
+      <div class="card"><h2 style="margin-top:0">Instellingen</h2>
+        <label>Jouw naam (zichtbaar bij deals die je toevoegt)</label><input id="naam" value="${esc(inst.naam)}">
+        <div class="row"><div><label>Kosten per km (brandstof + slijtage) €</label><input id="kmPrijs" type="number" step="0.01" value="${esc(inst.kmPrijs)}"></div>
+          <div><label>Standaard werkuren per deal</label><input id="handelingUren" type="number" step="0.5" value="${esc(inst.handelingUren)}"></div></div>
+        <label>Melding vanaf score</label><input id="meldDrempel" type="number" step="0.5" value="${esc(inst.meldDrempel)}">
+        <div class="bar"><button id="bewaarInst">Opslaan</button></div>
+      </div>
+      <div class="card"><h2 style="margin-top:0">Meldingen</h2>
+        <p class="note">Status: <b>${perm}</b>. In deze versie krijg je een melding op dit toestel wanneer een nieuw toegevoegde deal boven de drempel scoort. Op iPhone werkt dit alleen nadat de app via Deel → "Zet op beginscherm" is geïnstalleerd (iOS 16.4+).</p>
+        <div class="bar"><button id="perm" class="ghost">Meldingen toestaan</button><button id="testmeld" class="ghost">Testmelding</button></div>
+      </div>
+      <div class="card"><h2 style="margin-top:0">Delen met je zakenpartner</h2>
+        <p class="note">${gedeeld ? 'De lijst is gedeeld: deals, statussen en wijzigingen zien jullie allebei direct. Geef je partner toegang via de Delen-knop van deze pagina (minimaal Bijdrager), anders kan die alleen meekijken.' : 'Nog geen gedeelde online lijst: gegevens en dealstatussen staan op dit toestel. Tijdelijk delen: exporteer het bestand en stuur het door; de ander importeert het (deals worden samengevoegd).'}</p>
+        <div class="bar"><button id="exp" class="ghost">Exporteren</button><label class="ghost" style="margin:0"><input type="file" id="imp" accept=".json" style="display:none"><span id="impTekst" style="display:inline-block;padding:9px 14px;border-radius:8px;background:var(--chip);color:var(--ink);cursor:pointer">Importeren</span></label></div>
+      </div>
+      <div class="card"><h2 style="margin-top:0">Rekenregels</h2>
+        <p class="note">Afstand: hemelsbreed vanaf ${DF.HOME.naam} × ${DF.DEFAULTS.wegFactor}, rijtijd bij ${DF.DEFAULTS.gemSnelheid} km/u. Vraagprijzen tellen -${DF.DEFAULTS.vraagKorting * 100}% mee; verkochte prijzen tellen zwaarder; data ouder dan ~90 dagen telt half.<br>
+        Score (max 10): winst per uur tot 4 punten (vol bij €75/u, €50/u ≈ 2,7), absolute winst tot 3 (vol bij €250), verkoopkans tot 2, zekerheid van de schatting tot 1. Richtlijn, geen harde grens.</p>
+        ${gedeeld ? '' : '<div class="bar"><button id="reset" class="ghost" style="color:var(--bad)">Voorbeelddata herstellen</button></div>'}
+      </div>`;
+    $('#bewaarInst').onclick = () => { ['naam', 'kmPrijs', 'handelingUren', 'meldDrempel'].forEach(k => inst[k] = k === 'naam' ? $('#' + k).value.trim() : +$('#' + k).value); schrijf(SKEY, inst); $('#bewaarInst').textContent = 'Opgeslagen ✓'; };
+    $('#perm').onclick = async () => { if ('Notification' in self) { await Notification.requestPermission(); instellingen(); } };
+    $('#testmeld').onclick = () => { const top = deals.map(d => ({ d, s: bereken(d).score })).sort((a, b) => b.s - a.s)[0]; if (top) { const keep = inst.meldDrempel; inst.meldDrempel = 0; meld(top.d); inst.meldDrempel = keep; } };
+    $('#exp').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(deals, null, 2)], { type: 'application/json' })); a.download = 'diamond-finder-deals.json'; a.click(); };
+    $('#imp').onchange = async e => {
+      try { const lijst = JSON.parse(await e.target.files[0].text()); let n = 0, m = 0; lijst.forEach(d => { if (!d || !d.id) return; const eigen = deals.find(x => x.id === d.id); if (!eigen) { deals.push(d); opslaan(d); n++; } else if (d.statusOp && (!eigen.statusOp || d.statusOp > eigen.statusOp)) { Object.assign(eigen, { status: d.status, statusOp: d.statusOp, statusDoor: d.statusDoor }); opslaan(eigen); m++; } }); bewaar(); toon($('#impTekst'), n + ' deal(s) toegevoegd, ' + m + ' status(sen) bijgewerkt'); }
+      catch { toon($('#impTekst'), 'Bestand niet leesbaar'); }
+    };
+    if ($('#reset')) $('#reset').onclick = e => bevestig(e.target, 'Nogmaals klikken: alles vervangen', () => { deals = JSON.parse(JSON.stringify(self.DEMO_DEALS)); bewaar(); location.hash = '#/'; });
+  }
+
+  // ---------- Router ----------
+  function route() {
+    const h = location.hash.slice(2).split('/');
+    const v = h[0] || '';
+    document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.v === (v === '' ? 'lijst' : v)));
+    if (v === 'deal') detail(h[1]); else if (v === 'nieuw') formulier(); else if (v === 'bewerk') formulier(h[1]);
+    else if (v === 'instellingen') instellingen(); else lijst();
+    window.scrollTo(0, 0);
+  }
+  addEventListener('hashchange', route);
+  route();
+  // Online proef: gedeelde lijst via de db-capability van de pagina.
+  if (self.DF_GEDEELD && self.claude && self.claude.use) (async () => {
+    const db = await self.claude.use('db').catch(() => null);
+    if (!db) { gedeeldStatus = 'Gedeelde lijst niet beschikbaar (niet ingelogd of geen toegang). Je ziet een lokale kopie.'; route(); return; }
+    gedeeld = db; deals = []; gedeeldStatus = 'Gedeelde lijst laden…'; route();
+    const timer = setTimeout(() => { gedeeldStatus = 'De gedeelde lijst reageert nog niet; wat je ziet kan verouderd zijn.'; route(); }, 10000);
+    db.collection('deals').onSnapshot(snap => {
+      deals = snap.docs.map(x => Object.assign({}, x.data(), { id: x.id }));
+      if (!snap.metadata.fromCache) { clearTimeout(timer); gedeeldStatus = ''; }
+      const v = location.hash.slice(2).split('/')[0];
+      const bezig = ['nieuw', 'bewerk', 'instellingen'].includes(v) || (document.activeElement && ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement.tagName));
+      if (!bezig) { const y = scrollY; route(); scrollTo(0, y); }
+    }, e => { clearTimeout(timer); gedeeldStatus = 'Verbinding met de gedeelde lijst verbroken (' + e.code + '). Herlaad de pagina.'; route(); });
+  })();
+
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
