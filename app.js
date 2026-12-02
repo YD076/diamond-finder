@@ -367,7 +367,7 @@
   function instellingen() {
     const perm = 'Notification' in self ? Notification.permission : 'niet ondersteund';
     app.innerHTML = `
-      <div class="card"><h2 style="margin-top:0">Instellingen</h2>
+      <div class="card"><h2 style="margin-top:0">Instellingen <span class="note" style="font-weight:400;font-size:12px">versie 14 (design v2)</span></h2>
         <label>Jouw naam (zichtbaar bij deals die je toevoegt)</label><input id="naam" value="${esc(inst.naam)}">
         <div class="row"><div><label>Kosten per km (brandstof + slijtage) €</label><input id="kmPrijs" type="number" step="0.01" value="${esc(inst.kmPrijs)}"></div>
           <div><label>Standaard werkuren per deal</label><input id="handelingUren" type="number" step="0.5" value="${esc(inst.handelingUren)}"></div></div>
