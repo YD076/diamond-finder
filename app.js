@@ -13,7 +13,11 @@
   function schrijf(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* opslaan niet mogelijk in deze browser */ } }
 
   let deals = lees(KEY, null);
-  if (!deals) { deals = JSON.parse(JSON.stringify(self.DEMO_DEALS)); schrijf(KEY, deals); }
+  if (!deals) deals = lees('df.deals.v4', null) || [];
+  // Nieuwe deals uit de zoekronde toevoegen zonder eigen deals en statussen te overschrijven.
+  { const weg = lees('df.weg', []), ids = new Set(deals.map(d => d.id));
+    self.DEMO_DEALS.forEach(d => { if (!ids.has(d.id) && !weg.includes(d.id)) deals.push(JSON.parse(JSON.stringify(d))); });
+    schrijf(KEY, deals); }
   let inst = Object.assign({ naam: '', meldDrempel: 7, kmPrijs: DF.DEFAULTS.kmPrijs, handelingUren: DF.DEFAULTS.handelingUren }, lees(SKEY, {}));
   const opt = () => Object.assign({}, DF.DEFAULTS, { kmPrijs: +inst.kmPrijs, handelingUren: +inst.handelingUren });
   const bereken = d => DF.beoordeel(d, new Date(), opt());
@@ -22,7 +26,7 @@
   // Gedeelde lijst (alleen in de online proef): elke deal is één document in 'deals'.
   let gedeeld = null, gedeeldStatus = '';
   const opslaan = async d => { bewaar(); if (!gedeeld) return; try { await gedeeld.collection('deals').doc(d.id).set(JSON.parse(JSON.stringify(d))); } catch (e) { gedeeldStatus = 'Opslaan in de gedeelde lijst lukte niet (' + (e && e.code || 'fout') + ').'; route(); } };
-  const verwijder = async id => { deals = deals.filter(x => x.id !== id); bewaar(); if (gedeeld) { try { await gedeeld.collection('deals').doc(id).delete(); } catch { /* volgende snapshot herstelt */ } } };
+  const verwijder = async id => { deals = deals.filter(x => x.id !== id); schrijf('df.weg', [...lees('df.weg', []), id]); bewaar(); if (gedeeld) { try { await gedeeld.collection('deals').doc(id).delete(); } catch { /* volgende snapshot herstelt */ } } };
   const STATUSSEN = ['nieuw', 'uitgezocht', 'verkoper benaderd', 'gekocht', 'verkocht', 'overgeslagen'];
   const OUD = { bekeken: 'uitgezocht', afgewezen: 'overgeslagen' };
   deals.forEach(d => { if (OUD[d.status]) d.status = OUD[d.status]; if (!STATUSSEN.includes(d.status)) d.status = 'nieuw'; });
