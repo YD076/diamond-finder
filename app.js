@@ -68,7 +68,7 @@
       ${rijen.map(({ d, r }) => `
         <article class="card deal" data-id="${esc(d.id)}">
           <div class="dtop">
-            <div class="score ${r.winst == null ? 's-lo' : sKlas(r.score)}">${r.winst == null ? '?' : r.score.toFixed(1)}</div>
+            ${ring(r.score, r.winst == null)}
             <div style="flex:1">
               <h3>${esc(d.titel)}</h3>
               <div class="meta">${esc(d.platform)} · ${esc(d.plaats || 'plaats onbekend')}${r.enkelKm != null ? ` · ${r.enkelKm} km` : ''} · ${esc(d.status || 'nieuw')}</div>
@@ -77,8 +77,8 @@
           </div>
           ${r.winst == null ? `<div class="todo">Nog uitzoeken: geen verkoopprijs bekend. Tik op Details en vul "Verkoop voor" in.</div>` : `
           ${koopVerkoop(d, r)}
-          <div class="labels">${labels(d, r)}</div>`}
-          <div class="acts duim">${advKnop(d, 'Advertentie')}<button class="ghost" data-bod="${esc(d.id)}">Bod kopiëren</button>
+          <div class="labels">${labels(d, r, true)}</div>`}
+          <div class="acts duim">${d.url ? `<a class="btn" href="${esc(d.url)}" target="_blank" rel="noopener">${IC.link}Bekijk</a>` : ''}<button class="ghost" data-bod="${esc(d.id)}">${IC.kopie}Bod</button>
             <select class="statuskies" data-sid="${esc(d.id)}" aria-label="Status">${STATUSSEN.map(v => `<option value="${v}" ${d.status === v ? 'selected' : ''}>${v.charAt(0).toUpperCase() + v.slice(1)}</option>`).join('')}</select></div>
         </article>`).join('') || '<div class="card note">Geen deals met dit filter.</div>'}
       </div>`;
@@ -105,12 +105,30 @@
     });
   }
 
+  // ---------- Iconen en score-ring ----------
+  const IC = {
+    ok: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    let: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5l6 11H2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 7v3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="11.6" r=".9" fill="currentColor"/></svg>',
+    nee: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+    km: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14s4.5-4.2 4.5-7.5a4.5 4.5 0 10-9 0C3.5 9.8 8 14 8 14z" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="6.5" r="1.6" fill="currentColor"/></svg>',
+    klok: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.8V8l2.2 1.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+    link: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 3h4v4M13 3L7.5 8.5M11 9.5V13H3V5h3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    kopie: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="8" height="8" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M3 10.5V4.6C3 3.7 3.7 3 4.6 3h5.9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+  };
+  function ring(score, geen, groot) {
+    const z = groot ? 64 : 52, r = z / 2 - 4, o = 2 * Math.PI * r, v = geen ? 0 : Math.max(0, Math.min(1, score / 10));
+    const k = geen ? 'lo' : score >= 7 ? 'hi' : score >= 5 ? 'mid' : 'lo';
+    return `<div class="ring r-${k}" style="width:${z}px;height:${z}px" aria-label="Score ${geen ? 'onbekend' : score.toFixed(1)} van 10">
+      <svg viewBox="0 0 ${z} ${z}"><circle cx="${z / 2}" cy="${z / 2}" r="${r}" class="rt"/><circle cx="${z / 2}" cy="${z / 2}" r="${r}" class="rv" stroke-dasharray="${(o * v).toFixed(1)} ${o.toFixed(1)}" transform="rotate(-90 ${z / 2} ${z / 2})"/></svg>
+      <b>${geen ? '?' : score.toFixed(1)}</b></div>`;
+  }
+
   // Gekleurde labels: waarom is de score hoog of laag?
-  function labels(d, r) {
+  function labels(d, r, kaart) {
     const L = [];
-    const add = (k, t) => L.push(`<span class="lbl-${k}">${t}</span>`);
+    const add = (k, t) => L.push(`<span class="lbl-${k}">${k === 'neutraal' ? IC.km : IC[k]}${t.replace(/ ?[✓⚠]/g, '')}</span>`);
     if (r.winst == null) return '';
-    add(r.perUur >= 50 ? 'ok' : r.perUur >= 30 ? 'let' : 'nee', `~${eur(r.perUur)}/u ${r.perUur >= 50 ? '✓' : ''}`);
+    if (!kaart) add(r.perUur >= 50 ? 'ok' : r.perUur >= 30 ? 'let' : 'nee', `~${eur(r.perUur)}/u`);
     if (r.winst >= 200) add('ok', 'Winst ≥ €200 ✓'); else if (r.winst < 50) add('nee', 'Weinig winst');
     if (r.enkelKm != null) add(r.enkelKm > 60 ? 'let' : 'neutraal', `${r.enkelKm} km`);
     const s = r.schatting || {};
@@ -134,7 +152,7 @@
       <div><span>Verkoop</span><b>~${eur(Math.round(r.verkoopprijs))}</b></div>
       <div class="w"><span>Winst</span><b class="${bruto > 0 ? 'pos' : 'neg'}">~${eur(bruto)}</b></div>
     </div>
-    <div class="note kvnet">${groot ? `Na kosten (brandstof${r.kosten.reparatie ? ', reparatie' : ''}${r.kosten.platform ? ', platform' : ''}${r.kosten.verzending ? ', verzending' : ''}: ${eur(r.totKosten)}) houd je ~<b>${eur(r.winst)}</b> over (${bereik(r.winstLaag, r.winstHoog)}).` : `Na ${eur(r.totKosten)} kosten: ~<b>${eur(r.winst)}</b>`}</div>`;
+    <div class="${groot ? 'note kvnet' : 'kpis'}">${groot ? `Na kosten (brandstof${r.kosten.reparatie ? ', reparatie' : ''}${r.kosten.platform ? ', platform' : ''}${r.kosten.verzending ? ', verzending' : ''}: ${eur(r.totKosten)}) houd je ~<b>${eur(r.winst)}</b> over (${bereik(r.winstLaag, r.winstHoog)}).` : `<span class="kpi">${IC.ok}Netto <b>~${eur(r.winst)}</b></span><span class="kpi">${IC.klok}<b>~${eur(r.perUur)}</b>/uur</span><span class="kpi dim">${r.uren.toFixed(1).replace('.', ',')} u</span>`}</div>`;
   }
 
   // ---------- Detail ----------
@@ -161,7 +179,7 @@
       <a class="back" href="#/">← Alle deals</a>
       <section class="card hero">
         <div class="dtop">
-          <div class="score ${geenData ? 's-lo' : sKlas(r.score)}">${geenData ? '?' : r.score.toFixed(1)}</div>
+          ${ring(r.score, geenData, true)}
           <div style="flex:1"><h2>${esc(d.titel)}</h2>
             <div class="meta">${esc(d.platform)} · ${esc(d.plaats || '?')}${r.enkelKm != null ? ` · ${r.enkelKm} km` : ''} · toegevoegd ${new Date(d.toegevoegd).toLocaleString('nl-NL', { dateStyle: 'short', timeStyle: 'short' })}${d.door ? ' door ' + esc(d.door) : ''}</div>
           </div>
@@ -233,7 +251,12 @@
         <textarea id="bericht">${esc(DF.conceptBericht(d, r))}</textarea>
         <div class="bar"><button id="kopie">Kopiëren</button>${advKnop(d, 'Naar advertentie')}</div>
       </section>
-      <div class="bar"><button class="ghost" id="weg" style="color:var(--bad)">Deal verwijderen</button></div>`;
+      <div class="bar"><button class="ghost" id="weg" style="color:var(--bad)">Deal verwijderen</button></div>
+      <div class="actiebalk">${d.url ? `<a class="btn" href="${esc(d.url)}" target="_blank" rel="noopener">${IC.link}Advertentie</a>` : ''}<button class="ghost" id="bodSnel">${IC.kopie}Bod</button>
+        <select class="statuskies" id="statusSnel" aria-label="Status">${STATUSSEN.map(v => `<option value="${v}" ${d.status === v ? 'selected' : ''}>${v.charAt(0).toUpperCase() + v.slice(1)}</option>`).join('')}</select></div>`;
+    document.body.classList.add('met-actiebalk');
+    $('#bodSnel').onclick = async e => { try { await navigator.clipboard.writeText($('#bericht').value); e.currentTarget.lastChild.textContent = 'Gekopieerd'; } catch { $('#bericht-kaart').scrollIntoView({ behavior: 'smooth' }); } };
+    $('#statusSnel').onchange = e => { d.status = e.target.value; d.statusDoor = inst.naam; d.statusOp = new Date().toISOString(); opslaan(d); detail(id); };
     $('#kopie').onclick = async () => { try { await navigator.clipboard.writeText($('#bericht').value); $('#kopie').textContent = 'Gekopieerd ✓'; } catch { $('#bericht').select(); } };
     $('#naarBericht').onclick = e => { e.preventDefault(); $('#bericht-kaart').scrollIntoView({ behavior: 'smooth' }); };
     app.querySelectorAll('[data-status]').forEach(b => b.onclick = () => { d.status = b.dataset.status; d.statusDoor = inst.naam; d.statusOp = new Date().toISOString(); opslaan(d); detail(id); });
@@ -410,6 +433,7 @@
 
   // ---------- Router ----------
   function route() {
+    document.body.classList.remove('met-actiebalk');
     const h = location.hash.slice(2).split('/');
     const v = h[0] || '';
     document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.v === (v === '' ? 'lijst' : v)));
