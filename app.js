@@ -367,7 +367,7 @@
   function instellingen() {
     const perm = 'Notification' in self ? Notification.permission : 'niet ondersteund';
     app.innerHTML = `
-      <div class="card"><h2 style="margin-top:0">Instellingen <span class="note" style="font-weight:400;font-size:12px">versie 15</span></h2>
+      <div class="card"><h2 style="margin-top:0">Instellingen <span class="note" style="font-weight:400;font-size:12px">versie 16</span></h2>
         <label>Jouw naam (zichtbaar bij deals die je toevoegt)</label><input id="naam" value="${esc(inst.naam)}">
         <div class="row"><div><label>Kosten per km (brandstof + slijtage) €</label><input id="kmPrijs" type="number" step="0.01" value="${esc(inst.kmPrijs)}"></div>
           <div><label>Standaard werkuren per deal</label><input id="handelingUren" type="number" step="0.5" value="${esc(inst.handelingUren)}"></div></div>
@@ -389,7 +389,7 @@
         <div class="bar"><button id="exp" class="ghost">Exporteren</button><label class="ghost" style="margin:0"><input type="file" id="imp" accept=".json" style="display:none"><span id="impTekst" style="display:inline-block;padding:9px 14px;border-radius:8px;background:var(--chip);color:var(--ink);cursor:pointer">Importeren</span></label></div>
       </div>
       <div class="card"><h2 style="margin-top:0">Rekenregels</h2>
-        <p class="note">Afstand: hemelsbreed vanaf ${DF.HOME.naam} × ${DF.DEFAULTS.wegFactor}, rijtijd bij ${DF.DEFAULTS.gemSnelheid} km/u. Vraagprijzen tellen -${DF.DEFAULTS.vraagKorting * 100}% mee; verkochte prijzen tellen zwaarder; data ouder dan ~90 dagen telt half.<br>
+        <p class="note">Afstand: hemelsbreed vanaf ${DF.HOME.naam} × ${DF.DEFAULTS.wegFactor}, rijtijd bij ${DF.DEFAULTS.gemSnelheid} km/u. Vraagprijzen tellen -${DF.DEFAULTS.vraagKorting * 100}% mee en alleen de goedkoopste helft telt; minder dan 3 vergelijkingen = score max 5; verkochte prijzen tellen zwaarder; data ouder dan ~90 dagen telt half.<br>
         Score (max 10): winst per uur tot 4 punten (vol bij €75/u, €50/u ≈ 2,7), absolute winst tot 3 (vol bij €250), verkoopkans tot 2, zekerheid van de schatting tot 1. Richtlijn, geen harde grens.</p>
         ${gedeeld ? '' : '<div class="bar"><button id="reset" class="ghost" style="color:var(--bad)">Voorbeelddata herstellen</button></div>'}
       </div>`;

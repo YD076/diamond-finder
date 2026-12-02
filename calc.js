@@ -12,7 +12,7 @@
     wegFactor: 1.3,       // hemelsbreed naar wegafstand
     handelingUren: 1.5,   // bekijken, schoonmaken, foto's, advertentie, verkoopcontact
     doelUurloon: 50,      // richtlijn: ~€50 winst per uur is aantrekkelijk
-    vraagKorting: 0.10,   // vraagprijzen liggen gemiddeld ~10% boven werkelijke verkoopprijs
+    vraagKorting: 0.25,   // vraagprijzen liggen vaak ruim boven wat je echt krijgt (feedback gebruiker 2 dec)
   };
 
   // Kleine plaatsentabel zodat afstand zonder externe dienst werkt.
@@ -62,9 +62,13 @@
       // Verkochte prijzen tellen zwaarder; oudere data telt minder (halveert per ~90 dagen).
       const w = (c.soort === 'verkocht' ? 1.5 : 1) * Math.pow(0.5, dagen / 90);
       som += prijs * w; gew += w;
-      return { prijs, dagen };
+      return { prijs, dagen, w };
     });
-    const waarde = som / gew;
+    // Streng: alleen de goedkoopste helft telt (dure uitschieters, handelaren en nieuwprijzen vallen weg).
+    const grens = punten.map(p => p.prijs).sort((a, b) => a - b)[Math.floor((punten.length - 1) / 2)];
+    let sL = 0, gL = 0;
+    punten.forEach((p, i) => { if (p.prijs <= grens) { sL += p.prijs * p.w; gL += p.w; } });
+    const waarde = sL / gL;
     const sd = Math.sqrt(punten.reduce((s, p) => s + (p.prijs - waarde) ** 2, 0) / punten.length);
     const spreiding = sd / waarde; // variatiecoëfficiënt
     const nVerkocht = geldig.filter(c => c.soort === 'verkocht').length;
@@ -88,7 +92,7 @@
     // Bandbreedte: minstens ±10%, breder bij grote spreiding of weinig zekerheid.
     const marge = Math.max(0.10, spreiding, (1 - zekerheid) * 0.3);
     const laag = Math.round(waarde * (1 - marge)), hoog = Math.round(waarde * (1 + marge));
-    const uitleg = `${vraag.n} ${vraag.n === 1 ? 'vraagprijs' : 'vraagprijzen'} en ${verkocht.n} ${verkocht.n === 1 ? 'gerealiseerde verkoop' : 'gerealiseerde verkopen'}. Vraagprijzen tellen ${Math.round(opt.vraagKorting * 100)}% lager mee; verkopen wegen zwaarder. Spreiding ±${Math.round(spreiding * 100)}%.`;
+    const uitleg = `${vraag.n} ${vraag.n === 1 ? 'vraagprijs' : 'vraagprijzen'} en ${verkocht.n} ${verkocht.n === 1 ? 'gerealiseerde verkoop' : 'gerealiseerde verkopen'}. Vraagprijzen tellen ${Math.round(opt.vraagKorting * 100)}% lager mee en alleen de goedkoopste helft telt; verkopen wegen zwaarder. Spreiding ±${Math.round(spreiding * 100)}%.`;
     return { waarde: Math.round(waarde), laag, hoog, zekerheid, zekerheidLabel, uitleg, n: geldig.length, nVerkocht, gemDagen: Math.round(gemDagen), spreiding, vraag, verkocht };
   }
 
@@ -134,6 +138,9 @@
       score = Math.max(1, Math.min(10, sUur + sWinst + sKans + sZeker));
       delen = [['winst/uur', sUur, 4], ['winst', sWinst, 3], ['verkoopkans', sKans, 2], ['zekerheid', sZeker, 1]];
     }
+    // Te weinig vergelijkingen zonder echte verkopen: nooit een topscore.
+    const weinigData = !(deal.verkoopprijsHandmatig > 0) && est.n > 0 && est.n < 3 && !est.nVerkocht;
+    if (weinigData) score = Math.min(score, 5);
     score = Math.round(score * 10) / 10;
 
     const r = [];
@@ -143,6 +150,7 @@
       r.push(`Geschat ~€${winst.toLocaleString('nl-NL')} netto in ~${uren.toFixed(1).replace('.', ',')} u ≈ €${perUur}/u` + (perUur >= opt.doelUurloon ? ' (boven richtlijn €50/u).' : ' (onder richtlijn €50/u).'));
       if (winst >= 200 && perUur < opt.doelUurloon) r.push('Lager uurloon, maar ≥€200 winst kan een dagje werk waard zijn.');
       r.push(`Verkoopkans ${deal.verkoopkans || 'middel'}, schatting zekerheid ${deal.verkoopprijsHandmatig > 0 ? 'laag (handmatig)' : est.zekerheidLabel}.`);
+      if (weinigData) r.push(`Maar ${est.n} vergelijking${est.n === 1 ? '' : 'en'}: score maximaal 5 tot er meer prijzen zijn.`);
       if (enkel == null) r.push('Afstand onbekend: vul km in voor een eerlijke reistijd.');
       else if (reisUren > 2) r.push(`Lange rit: ${reisUren.toFixed(1).replace('.', ',')} u retour.`);
     }

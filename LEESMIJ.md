@@ -43,7 +43,7 @@ Recente verkoopprijzen zijn op Marktplaats/2dehands/Facebook niet zichtbaar. Ech
 ## Rekenregels
 - Afstand: hemelsbreed × 1,3, rijtijd bij 70 km/u. Onbekende plaats: km zelf invullen.
 - Kosten per km standaard €0,23, werkuren per deal standaard 1,5 u (beide instelbaar).
-- Vraagprijzen tellen −10% mee; verkochte prijzen wegen 1,5× zwaarder; data van ~90 dagen oud telt half.
+- Vraagprijzen tellen −25% mee en alleen de goedkoopste helft van de vergelijkingen telt (sinds 2 dec, was −10%); met minder dan 3 vergelijkingen zonder echte verkopen is de score maximaal 5; verkochte prijzen wegen 1,5× zwaarder; data van ~90 dagen oud telt half.
 - Score: winst/uur tot 4 punten (vol bij €75/u; €50/u ≈ 2,7), absolute winst tot 3 (vol bij €250; €200 ≈ 2,4), verkoopkans tot 2, zekerheid tot 1.
 
 ## Nog niet (en wat ervoor nodig is)
