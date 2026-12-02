@@ -367,12 +367,15 @@
   function instellingen() {
     const perm = 'Notification' in self ? Notification.permission : 'niet ondersteund';
     app.innerHTML = `
-      <div class="card"><h2 style="margin-top:0">Instellingen <span class="note" style="font-weight:400;font-size:12px">versie 14 (design v2)</span></h2>
+      <div class="card"><h2 style="margin-top:0">Instellingen <span class="note" style="font-weight:400;font-size:12px">versie 15</span></h2>
         <label>Jouw naam (zichtbaar bij deals die je toevoegt)</label><input id="naam" value="${esc(inst.naam)}">
         <div class="row"><div><label>Kosten per km (brandstof + slijtage) €</label><input id="kmPrijs" type="number" step="0.01" value="${esc(inst.kmPrijs)}"></div>
           <div><label>Standaard werkuren per deal</label><input id="handelingUren" type="number" step="0.5" value="${esc(inst.handelingUren)}"></div></div>
         <label>Melding vanaf score</label><input id="meldDrempel" type="number" step="0.5" value="${esc(inst.meldDrempel)}">
         <div class="bar"><button id="bewaarInst">Opslaan</button></div>
+      </div>
+      <div class="card"><h2 style="margin-top:0">Licht of donker</h2>
+        <div class="kleuren">${[['light', 'Licht'], ['dark', 'Donker'], ['auto', 'Zoals telefoon']].map(([v, t]) => `<button data-thema="${v}" class="${(document.documentElement.dataset.theme || 'auto') === v ? 'on' : ''}">${t}</button>`).join('')}</div>
       </div>
       <div class="card"><h2 style="margin-top:0">Kleur van de app</h2>
         <div class="kleuren">${[['oranje', 'Oranje', '#ff6a1a'], ['paars', 'Paars', '#6d28d9'], ['goud', 'Goud', '#c9a227'], ['roze', 'Roze', '#db2777']].map(([v, t, c]) => `<button data-kleur="${v}" class="${(document.documentElement.dataset.kleur || 'oranje') === v ? 'on' : ''}"><i style="background:${c}"></i>${t}</button>`).join('')}</div>
@@ -391,6 +394,7 @@
         ${gedeeld ? '' : '<div class="bar"><button id="reset" class="ghost" style="color:var(--bad)">Voorbeelddata herstellen</button></div>'}
       </div>`;
     $('#bewaarInst').onclick = () => { ['naam', 'kmPrijs', 'handelingUren', 'meldDrempel'].forEach(k => inst[k] = k === 'naam' ? $('#' + k).value.trim() : +$('#' + k).value); schrijf(SKEY, inst); $('#bewaarInst').textContent = 'Opgeslagen ✓'; };
+    app.querySelectorAll('[data-thema]').forEach(b => b.onclick = () => { const v = b.dataset.thema; if (v === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = v; try { localStorage.setItem('df.thema', v); } catch {} instellingen(); });
     app.querySelectorAll('[data-kleur]').forEach(b => b.onclick = () => { const v = b.dataset.kleur; if (v === 'oranje') delete document.documentElement.dataset.kleur; else document.documentElement.dataset.kleur = v; try { localStorage.setItem('df.kleur', v); } catch {} instellingen(); });
     $('#perm').onclick = async () => { if ('Notification' in self) { await Notification.requestPermission(); instellingen(); } };
     $('#testmeld').onclick = () => { const top = deals.map(d => ({ d, s: bereken(d).score })).sort((a, b) => b.s - a.s)[0]; if (top) { const keep = inst.meldDrempel; inst.meldDrempel = 0; meld(top.d); inst.meldDrempel = keep; } };

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="nl">
-<head><script>try{var k=localStorage.getItem("df.kleur");if(k)document.documentElement.dataset.kleur=k}catch(e){}</script>
+<head><script>var dfT="light";try{var k=localStorage.getItem("df.kleur");if(k)document.documentElement.dataset.kleur=k;dfT=localStorage.getItem("df.thema")||"light"}catch(e){}if(dfT!=="auto")document.documentElement.dataset.theme=dfT</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Diamond Finder</title>
@@ -214,6 +214,10 @@ body.met-actiebalk{padding-bottom:calc(140px + env(safe-area-inset-bottom,0px))}
 .logo path:first-child{fill:var(--act)}.logo path:nth-child(2){fill:var(--act);filter:brightness(.78)}
 .kleuren{display:flex;gap:10px;flex-wrap:wrap}.kleuren button{display:inline-flex;align-items:center;gap:8px;background:var(--chip);color:var(--ink);border:1px solid var(--line);min-height:44px}
 .kleuren button.on{outline:2px solid var(--ink);outline-offset:1px}.kleuren i{width:18px;height:18px;border-radius:50%;display:inline-block}
+
+:root[data-theme="dark"][data-kleur="paars"]{--head:#0d0b24;--act:#8b5cf6;--actInk:#fff;--bg:#0c0a1a;--card:#15122a;--chip:#211c3d}
+:root[data-theme="dark"][data-kleur="goud"]{--head:#000;--act:#e0b84a;--actInk:#111;--bg:#0b0b0a;--card:#171614;--chip:#24221d}
+:root[data-theme="dark"][data-kleur="roze"]{--head:#14040c;--act:#f472b6;--actInk:#1a0611;--bg:#120810;--card:#1e0f19;--chip:#2c1724}
 </style>
 </head>
 <body>
