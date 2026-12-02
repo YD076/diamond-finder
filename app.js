@@ -76,7 +76,7 @@
             ${fotos(d)[0] ? `<img class="thumb" src="${esc(fotos(d)[0])}" alt="" loading="lazy">` : ''}
           </div>
           ${r.winst == null ? `<div class="todo">Nog uitzoeken: geen vergelijkingsprijzen, dus geen schatting.</div>` : `
-          <div class="big"><b class="${r.winst > 0 ? 'pos' : 'neg'}">~${eur(r.winst)}</b><span>netto winst</span><small>${bereik(r.winstLaag, r.winstHoog)}</small></div>
+          ${koopVerkoop(d, r)}
           <div class="stats">
             <div class="stat"><b>~${eur(r.perUur)}</b><span>per uur</span></div>
             <div class="stat"><b>${r.uren.toFixed(1)} u</b><span>werk + rijden</span></div>
@@ -106,6 +106,17 @@
       img.onerror = () => { URL.revokeObjectURL(url); fout(new Error('geen afbeelding')); };
       img.src = url;
     });
+  }
+
+  // Inkoop → verkoop = winst, zoals je het zelf uitrekent. Kosten apart eronder.
+  function koopVerkoop(d, r, groot) {
+    const bruto = Math.round(r.verkoopprijs - d.vraagprijs);
+    return `<div class="kvrij${groot ? ' groot' : ''}">
+      <div><span>Inkoop</span><b>${eur(d.vraagprijs)}</b></div>
+      <div><span>Verkoop</span><b>~${eur(Math.round(r.verkoopprijs))}</b></div>
+      <div class="w"><span>Winst</span><b class="${bruto > 0 ? 'pos' : 'neg'}">~${eur(bruto)}</b></div>
+    </div>
+    <div class="note kvnet">Na kosten (brandstof${r.kosten.reparatie ? ', reparatie' : ''}${r.kosten.platform ? ', platform' : ''}${r.kosten.verzending ? ', verzending' : ''}: ${eur(r.totKosten)}) houd je ~<b>${eur(r.winst)}</b> over (${bereik(r.winstLaag, r.winstHoog)}).</div>`;
   }
 
   // ---------- Detail ----------
@@ -138,7 +149,7 @@
           </div>
         </div>
         ${geenData ? `<div class="todo">Nog uitzoeken: voeg via Bewerken vergelijkingsprijzen of een eigen verkoopprijs toe.</div>` : `
-        <div class="big"><b class="${r.winst > 0 ? 'pos' : 'neg'}" style="font-size:40px">~${eur(r.winst)}</b><span>verwachte nettowinst</span></div>
+        ${koopVerkoop(d, r, true)}
         ${bandBalk(r)}
         <div class="stats">
           <div class="stat"><b>~${eur(r.perUur)}</b><span>per uur (${bereik(r.perUurLaag, r.perUurHoog)})</span></div>
