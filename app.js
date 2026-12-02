@@ -374,6 +374,9 @@
         <label>Melding vanaf score</label><input id="meldDrempel" type="number" step="0.5" value="${esc(inst.meldDrempel)}">
         <div class="bar"><button id="bewaarInst">Opslaan</button></div>
       </div>
+      <div class="card"><h2 style="margin-top:0">Kleur van de app</h2>
+        <div class="kleuren">${[['oranje', 'Oranje', '#ff6a1a'], ['paars', 'Paars', '#6d28d9'], ['goud', 'Goud', '#c9a227'], ['roze', 'Roze', '#db2777']].map(([v, t, c]) => `<button data-kleur="${v}" class="${(document.documentElement.dataset.kleur || 'oranje') === v ? 'on' : ''}"><i style="background:${c}"></i>${t}</button>`).join('')}</div>
+      </div>
       <div class="card"><h2 style="margin-top:0">Meldingen</h2>
         <p class="note">Status: <b>${perm}</b>. In deze versie krijg je een melding op dit toestel wanneer een nieuw toegevoegde deal boven de drempel scoort. Op iPhone werkt dit alleen nadat de app via Deel → "Zet op beginscherm" is geïnstalleerd (iOS 16.4+).</p>
         <div class="bar"><button id="perm" class="ghost">Meldingen toestaan</button><button id="testmeld" class="ghost">Testmelding</button></div>
@@ -388,6 +391,7 @@
         ${gedeeld ? '' : '<div class="bar"><button id="reset" class="ghost" style="color:var(--bad)">Voorbeelddata herstellen</button></div>'}
       </div>`;
     $('#bewaarInst').onclick = () => { ['naam', 'kmPrijs', 'handelingUren', 'meldDrempel'].forEach(k => inst[k] = k === 'naam' ? $('#' + k).value.trim() : +$('#' + k).value); schrijf(SKEY, inst); $('#bewaarInst').textContent = 'Opgeslagen ✓'; };
+    app.querySelectorAll('[data-kleur]').forEach(b => b.onclick = () => { const v = b.dataset.kleur; if (v === 'oranje') delete document.documentElement.dataset.kleur; else document.documentElement.dataset.kleur = v; try { localStorage.setItem('df.kleur', v); } catch {} instellingen(); });
     $('#perm').onclick = async () => { if ('Notification' in self) { await Notification.requestPermission(); instellingen(); } };
     $('#testmeld').onclick = () => { const top = deals.map(d => ({ d, s: bereken(d).score })).sort((a, b) => b.s - a.s)[0]; if (top) { const keep = inst.meldDrempel; inst.meldDrempel = 0; meld(top.d); inst.meldDrempel = keep; } };
     $('#exp').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(deals, null, 2)], { type: 'application/json' })); a.download = 'diamond-finder-deals.json'; a.click(); };
