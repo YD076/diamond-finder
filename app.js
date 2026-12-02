@@ -71,20 +71,15 @@
             <div class="score ${r.winst == null ? 's-lo' : sKlas(r.score)}">${r.winst == null ? '?' : r.score.toFixed(1)}</div>
             <div style="flex:1">
               <h3>${esc(d.titel)}</h3>
-              <div class="meta">${esc(d.platform)} · ${esc(d.plaats || 'plaats onbekend')}${r.enkelKm != null ? ` · ${r.enkelKm} km` : ''} · vraag ${eur(d.vraagprijs)} ${pill(d.status)}</div>
+              <div class="meta">${esc(d.platform)} · ${esc(d.plaats || 'plaats onbekend')}${r.enkelKm != null ? ` · ${r.enkelKm} km` : ''} · ${esc(d.status || 'nieuw')}</div>
             </div>
             ${fotos(d)[0] ? `<img class="thumb" src="${esc(fotos(d)[0])}" alt="" loading="lazy">` : ''}
           </div>
-          ${r.winst == null ? `<div class="todo">Nog uitzoeken: geen vergelijkingsprijzen, dus geen schatting.</div>` : `
+          ${r.winst == null ? `<div class="todo">Nog uitzoeken: geen verkoopprijs bekend. Tik op Details en vul "Verkoop voor" in.</div>` : `
           ${koopVerkoop(d, r)}
-          <div class="stats">
-            <div class="stat"><b>~${eur(r.perUur)}</b><span>per uur</span></div>
-            <div class="stat"><b>${r.uren.toFixed(1)} u</b><span>werk + rijden</span></div>
-            <div class="stat"><b>${dagen(r)}</b><span>verkooptijd</span></div>
-            <div class="stat"><b>${zeker(d, r)}</b><span>zekerheid</span></div>
-          </div>
-          <p class="why">${esc(r.onderbouwing)}</p>`}
-          <div class="acts">${advKnop(d)}<a class="btn ghost" href="#/deal/${esc(d.id)}">Details</a></div>
+          <div class="labels">${labels(d, r)}</div>`}
+          <div class="acts duim">${advKnop(d, 'Advertentie')}<button class="ghost" data-bod="${esc(d.id)}">Bod kopiëren</button>
+            <select class="statuskies" data-sid="${esc(d.id)}" aria-label="Status">${STATUSSEN.map(v => `<option value="${v}" ${d.status === v ? 'selected' : ''}>${v.charAt(0).toUpperCase() + v.slice(1)}</option>`).join('')}</select></div>
         </article>`).join('') || '<div class="card note">Geen deals met dit filter.</div>'}
       </div>`;
     app.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { filter.status = b.dataset.st; lijst(); });
@@ -92,7 +87,9 @@
     let zt; $('#zoek').oninput = e => { clearTimeout(zt); zt = setTimeout(() => { filter.q = e.target.value; const pos = e.target.selectionStart; lijst(); const z = $('#zoek'); z.focus(); try { z.setSelectionRange(pos, pos); } catch {} }, 250); };
     if ($('#wieOk')) $('#wieOk').onclick = () => { const v = $('#wie').value.trim(); if (!v) return; inst.naam = v; schrijf(SKEY, inst); lijst(); };
     app.querySelectorAll('[data-min]').forEach(b => b.onclick = () => { filter.min = filter.min ? 0 : 7; lijst(); });
-    app.querySelectorAll('.deal').forEach(el => el.onclick = e => { if (!e.target.closest('a,button')) location.hash = '#/deal/' + el.dataset.id; });
+    app.querySelectorAll('.deal').forEach(el => el.onclick = e => { if (!e.target.closest('a,button,select')) location.hash = '#/deal/' + el.dataset.id; });
+    app.querySelectorAll('[data-bod]').forEach(b => b.onclick = async () => { const d = deals.find(x => x.id === b.dataset.bod); try { await navigator.clipboard.writeText(DF.conceptBericht(d, bereken(d))); b.textContent = 'Gekopieerd ✓'; } catch { location.hash = '#/deal/' + d.id; } });
+    app.querySelectorAll('[data-sid]').forEach(sel => sel.onchange = () => { const d = deals.find(x => x.id === sel.dataset.sid); d.status = sel.value; d.statusDoor = inst.naam; d.statusOp = new Date().toISOString(); opslaan(d); lijst(); });
   }
 
   // ---------- Foto's ----------
@@ -108,6 +105,27 @@
     });
   }
 
+  // Gekleurde labels: waarom is de score hoog of laag?
+  function labels(d, r) {
+    const L = [];
+    const add = (k, t) => L.push(`<span class="lbl-${k}">${t}</span>`);
+    if (r.winst == null) return '';
+    add(r.perUur >= 50 ? 'ok' : r.perUur >= 30 ? 'let' : 'nee', `~${eur(r.perUur)}/u ${r.perUur >= 50 ? '✓' : ''}`);
+    if (r.winst >= 200) add('ok', 'Winst ≥ €200 ✓'); else if (r.winst < 50) add('nee', 'Weinig winst');
+    if (r.enkelKm != null) add(r.enkelKm > 60 ? 'let' : 'neutraal', `${r.enkelKm} km`);
+    const s = r.schatting || {};
+    if (d.verkoopprijsHandmatig > 0) add('let', 'Eigen schatting');
+    else {
+      const n = (s.vraag?.n || 0) + (s.verkocht?.n || 0);
+      if (n < 3) add('let', `Weinig vergelijkingen (${n}) ⚠`);
+      if (!s.verkocht?.n) add('let', 'Geen echte verkopen ⚠');
+      if (s.zekerheidLabel === 'hoog') add('ok', 'Zekere schatting ✓');
+    }
+    if (/defect/i.test((d.titel || '') + (d.notitie || ''))) add('nee', 'Defect');
+    else if (d.reparatie > 0) add('let', `Reparatie ${eur(d.reparatie)}`);
+    return L.join('');
+  }
+
   // Inkoop → verkoop = winst, zoals je het zelf uitrekent. Kosten apart eronder.
   function koopVerkoop(d, r, groot) {
     const bruto = Math.round(r.verkoopprijs - d.vraagprijs);
@@ -116,7 +134,7 @@
       <div><span>Verkoop</span><b>~${eur(Math.round(r.verkoopprijs))}</b></div>
       <div class="w"><span>Winst</span><b class="${bruto > 0 ? 'pos' : 'neg'}">~${eur(bruto)}</b></div>
     </div>
-    <div class="note kvnet">Na kosten (brandstof${r.kosten.reparatie ? ', reparatie' : ''}${r.kosten.platform ? ', platform' : ''}${r.kosten.verzending ? ', verzending' : ''}: ${eur(r.totKosten)}) houd je ~<b>${eur(r.winst)}</b> over (${bereik(r.winstLaag, r.winstHoog)}).</div>`;
+    <div class="note kvnet">${groot ? `Na kosten (brandstof${r.kosten.reparatie ? ', reparatie' : ''}${r.kosten.platform ? ', platform' : ''}${r.kosten.verzending ? ', verzending' : ''}: ${eur(r.totKosten)}) houd je ~<b>${eur(r.winst)}</b> over (${bereik(r.winstLaag, r.winstHoog)}).` : `Na ${eur(r.totKosten)} kosten: ~<b>${eur(r.winst)}</b>`}</div>`;
   }
 
   // ---------- Detail ----------
@@ -150,6 +168,7 @@
         </div>
         ${geenData ? `<div class="todo">Nog uitzoeken: voeg via Bewerken vergelijkingsprijzen of een eigen verkoopprijs toe.</div>` : `
         ${koopVerkoop(d, r, true)}
+        <div class="labels">${labels(d, r)}</div>
         ${bandBalk(r)}
         <div class="stats">
           <div class="stat"><b>~${eur(r.perUur)}</b><span>per uur (${bereik(r.perUurLaag, r.perUurHoog)})</span></div>
@@ -242,49 +261,65 @@
   function formulier(id) {
     const d = id ? deals.find(x => x.id === id) : { platform: 'Marktplaats', verkoopkans: 'middel', reparatie: 0, verzending: 0, platformPct: 0, platformVast: 0, extraUren: 0, comps: [{}, {}] };
     if (!d) return (location.hash = '#/');
+    const kmKnop = k => `<button type="button" class="fchip ${+d.afstandKm === k ? 'on' : ''}" data-km="${k}">${k ? k + ' km' : 'Breda'}</button>`;
     app.innerHTML = `
-      <div class="card"><h2 style="margin-top:0">${id ? 'Deal bewerken' : 'Advertentie beoordelen'}</h2>
-        <label>Link naar advertentie (optioneel, vult platform en titel voor)</label>
-        <input id="url" value="${esc(d.url || '')}" placeholder="https://www.marktplaats.nl/v/…">
-        <p class="note">De app haalt de pagina niet zelf op. Neem prijs, plaats en details over uit de advertentie.</p>
-        <div class="row"><div><label>Titel</label><input id="titel" value="${esc(d.titel || '')}" required></div>
-          <div><label>Platform</label><input id="platform" value="${esc(d.platform || '')}" list="platforms"></div></div>
-        <datalist id="platforms">${['Marktplaats', '2dehands', 'Facebook Marketplace', 'Kleinanzeigen', 'eBay', 'Troostwijk', 'BVA Auctions', 'Catawiki'].map(p => `<option>${p}</option>`).join('')}</datalist>
-        <div class="row"><div><label>Vraagprijs €</label><input id="vraagprijs" type="number" value="${esc(d.vraagprijs ?? '')}"></div>
-          <div><label>Plaats</label><input id="plaats" value="${esc(d.plaats || '')}" list="plaatsen"></div></div>
-        <datalist id="plaatsen">${Object.keys(DF.PLAATSEN).map(p => `<option>${p.replace(/(^|\s)\S/g, c => c.toUpperCase())}</option>`).join('')}</datalist>
-        <div class="row"><div><label>Afstand enkele reis km (leeg = uit plaats)</label><input id="afstandKm" type="number" value="${esc(d.afstandKm || '')}"></div>
-          <div><label>Verkoopkans</label><select id="verkoopkans">${['hoog', 'middel', 'laag'].map(x => `<option ${x === d.verkoopkans ? 'selected' : ''}>${x}</option>`).join('')}</select></div></div>
-        <div class="row"><div><label>Reparaties €</label><input id="reparatie" type="number" value="${esc(d.reparatie)}"></div>
-          <div><label>Verzending €</label><input id="verzending" type="number" value="${esc(d.verzending)}"></div></div>
-        <div class="row"><div><label>Platformkosten % bij verkoop</label><input id="platformPct" type="number" value="${esc(d.platformPct)}"></div>
-          <div><label>Platformkosten vast €</label><input id="platformVast" type="number" value="${esc(d.platformVast)}"></div></div>
-        <div class="row"><div><label>Extra werkuren (reparatie e.d.)</label><input id="extraUren" type="number" step="0.5" value="${esc(d.extraUren)}"></div>
-          <div><label>Verkoopprijs handmatig € (optioneel)</label><input id="verkoopprijsHandmatig" type="number" value="${esc(d.verkoopprijsHandmatig || '')}"></div></div>
-        <div class="row"><div><label>Brandstof € (leeg = km × tarief uit Instellingen)</label><input id="brandstofHandmatig" type="number" value="${esc(d.brandstofHandmatig || '')}"></div>
-          <div><label>Verwachte verkooptijd dagen (leeg = uit verkoopkans)</label><input id="verkoopDagenHandmatig" type="number" value="${esc(d.verkoopDagenHandmatig || '')}"></div></div>
+      <div class="card snel"><h2 style="margin-top:0">${id ? 'Deal bewerken' : 'Snel beoordelen'}</h2>
+        <label>Link naar advertentie</label>
+        <input id="url" value="${esc(d.url || '')}" placeholder="Plak hier de link" inputmode="url">
+        <label>Wat is het?</label>
+        <input id="titel" value="${esc(d.titel || '')}" placeholder="bv. Stihl MS 261 kettingzaag">
+        <div class="row"><div><label>Inkoop (vraagprijs) €</label><input id="vraagprijs" type="number" inputmode="decimal" value="${esc(d.vraagprijs ?? '')}" placeholder="200"></div>
+          <div><label>Verkoop voor €</label><input id="verkoopprijsHandmatig" type="number" inputmode="decimal" value="${esc(d.verkoopprijsHandmatig || '')}" placeholder="400"></div></div>
+        <label>Afstand vanaf Breda (enkele reis)</label>
+        <div class="filters kmrij">${[0, 10, 25, 50, 75, 100].map(kmKnop).join('')}<input id="afstandKm" type="number" inputmode="numeric" value="${esc(d.afstandKm || '')}" placeholder="km" style="width:80px"></div>
+        <div id="voorbeeld"></div>
       </div>
-      <div class="card"><h2 style="margin-top:0">Vergelijkbare prijzen</h2>
-        <p class="note">Voeg huidige vraagprijzen én recente verkoopprijzen toe (bv. eBay "verkochte items", veilinguitslagen, eigen verkopen). Meer en recentere vergelijkingen geven een zekerdere schatting.</p>
+      <details class="card meer"${(d.comps || []).some(c => c.prijs) ? ' open' : ''}><summary>Vergelijkingsprijzen (optioneel, voor een betere schatting)</summary>
+        <p class="note">Weet je de verkoopprijs niet zeker? Voeg vraagprijzen en echte verkoopprijzen toe. Dan rekent de app zelf de verkoopprijs uit (laat "Verkoop voor" dan leeg).</p>
         <div id="comps">${(d.comps || []).map(compRij).join('')}</div>
         <button type="button" class="ghost small" id="plus">+ vergelijking</button>
-      </div>
-      <div class="bar"><button id="opslaan">Opslaan en beoordelen</button><button class="ghost" id="annuleer">Annuleren</button></div>`;
-    const koppel = () => app.querySelectorAll('.cx').forEach(b => b.onclick = () => b.closest('.comp').remove());
-    koppel();
-    $('#plus').onclick = () => { $('#comps').insertAdjacentHTML('beforeend', compRij()); koppel(); };
-    $('#url').onchange = e => { const l = DF.leesLink(e.target.value); if (!l) return; $('#platform').value = l.platform; if (!$('#titel').value) $('#titel').value = l.titel; };
-    $('#annuleer').onclick = () => history.back();
-    $('#opslaan').onclick = () => {
+      </details>
+      <details class="card meer"><summary>Meer opties (kosten, verkoopkans, plaats)</summary>
+        <div class="row"><div><label>Platform</label><input id="platform" value="${esc(d.platform || '')}" list="platforms"></div>
+          <div><label>Plaats</label><input id="plaats" value="${esc(d.plaats || '')}" list="plaatsen"></div></div>
+        <datalist id="platforms">${['Marktplaats', '2dehands', 'Facebook Marketplace', 'Kleinanzeigen', 'eBay', 'Troostwijk', 'BVA Auctions', 'Catawiki'].map(p => `<option>${p}</option>`).join('')}</datalist>
+        <datalist id="plaatsen">${Object.keys(DF.PLAATSEN).map(p => `<option>${p.replace(/(^|\s)\S/g, c => c.toUpperCase())}</option>`).join('')}</datalist>
+        <div class="row"><div><label>Verkoopkans</label><select id="verkoopkans">${['hoog', 'middel', 'laag'].map(x => `<option ${x === d.verkoopkans ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+          <div><label>Reparaties €</label><input id="reparatie" type="number" inputmode="decimal" value="${esc(d.reparatie)}"></div></div>
+        <div class="row"><div><label>Verzending €</label><input id="verzending" type="number" inputmode="decimal" value="${esc(d.verzending)}"></div>
+          <div><label>Extra werkuren</label><input id="extraUren" type="number" step="0.5" inputmode="decimal" value="${esc(d.extraUren)}"></div></div>
+        <div class="row"><div><label>Platformkosten %</label><input id="platformPct" type="number" inputmode="decimal" value="${esc(d.platformPct)}"></div>
+          <div><label>Platformkosten vast €</label><input id="platformVast" type="number" inputmode="decimal" value="${esc(d.platformVast)}"></div></div>
+        <div class="row"><div><label>Brandstof € (leeg = automatisch)</label><input id="brandstofHandmatig" type="number" inputmode="decimal" value="${esc(d.brandstofHandmatig || '')}"></div>
+          <div><label>Verkooptijd dagen (leeg = automatisch)</label><input id="verkoopDagenHandmatig" type="number" inputmode="numeric" value="${esc(d.verkoopDagenHandmatig || '')}"></div></div>
+      </details>
+      <div class="bar plakbalk"><button id="opslaan">Opslaan</button><button class="ghost" id="annuleer">Annuleren</button></div>`;
+    const lees = () => {
       const num = k => +$('#' + k).value || 0;
-      const nieuw = Object.assign(d, {
+      return {
         url: $('#url').value.trim(), titel: $('#titel').value.trim() || 'Naamloze deal', platform: $('#platform').value.trim(),
         vraagprijs: num('vraagprijs'), plaats: $('#plaats').value.trim(), afstandKm: num('afstandKm'), verkoopkans: $('#verkoopkans').value,
         reparatie: num('reparatie'), verzending: num('verzending'), platformPct: num('platformPct'), platformVast: num('platformVast'),
         extraUren: num('extraUren'), verkoopprijsHandmatig: num('verkoopprijsHandmatig'),
         brandstofHandmatig: num('brandstofHandmatig'), verkoopDagenHandmatig: num('verkoopDagenHandmatig'),
         comps: [...app.querySelectorAll('.comp')].map(r => ({ prijs: +r.querySelector('.cp').value || 0, soort: r.querySelector('.cs').value, datum: r.querySelector('.cd').value, bron: r.querySelector('.cb').value.trim() })).filter(c => c.prijs > 0),
-      });
+      };
+    };
+    const toonVoorbeeld = () => {
+      const t = lees(); const r = bereken(t);
+      $('#voorbeeld').innerHTML = t.vraagprijs && r.winst != null ? koopVerkoop(t, r, true) + `<div class="labels">${labels(t, r)}</div>`
+        : `<p class="note">Vul inkoop en verkoop in, dan zie je hier direct je winst.</p>`;
+    };
+    app.addEventListener('input', toonVoorbeeld);
+    app.querySelectorAll('[data-km]').forEach(b => b.onclick = () => { $('#afstandKm').value = b.dataset.km || ''; app.querySelectorAll('[data-km]').forEach(x => x.classList.toggle('on', x === b)); toonVoorbeeld(); });
+    const koppel = () => app.querySelectorAll('.cx').forEach(b => b.onclick = () => b.closest('.comp').remove());
+    koppel();
+    $('#plus').onclick = () => { $('#comps').insertAdjacentHTML('beforeend', compRij()); koppel(); };
+    $('#url').oninput = e => { const l = DF.leesLink(e.target.value); if (!l) return; $('#platform').value = l.platform; if (!$('#titel').value) $('#titel').value = l.titel; };
+    toonVoorbeeld();
+    $('#annuleer').onclick = () => history.back();
+    $('#opslaan').onclick = () => {
+      const nieuw = Object.assign(d, lees());
       if (!id) {
         Object.assign(nieuw, { id: 'd' + Date.now(), toegevoegd: new Date().toISOString(), door: inst.naam, status: 'nieuw' });
         deals.push(nieuw);
