@@ -64,6 +64,7 @@
         ${chips.map(([v, t]) => `<button class="fchip ${filter.status === v ? 'on' : ''}" data-st="${v}">${t}</button>`).join('')}
         <button class="fchip ${filter.min === 7 ? 'on' : ''}" data-min="7">Score 7+</button>
       </div>
+      ${filter.q.trim() && rijen.length ? zoekOpPlatforms(filter.q, false) : ''}
       <div class="cards">
       ${rijen.map(({ d, r }) => `
         <article class="card deal" data-id="${esc(d.id)}">
@@ -80,7 +81,7 @@
           <div class="labels">${labels(d, r, true)}</div>`}
           <div class="acts duim">${d.url ? `<a class="btn" href="${esc(d.url)}" target="_blank" rel="noopener">${IC.link}Bekijk</a>` : ''}<button class="ghost" data-bod="${esc(d.id)}">${IC.kopie}Bod</button>
             <select class="statuskies" data-sid="${esc(d.id)}" aria-label="Status">${STATUSSEN.map(v => `<option value="${v}" ${d.status === v ? 'selected' : ''}>${v.charAt(0).toUpperCase() + v.slice(1)}</option>`).join('')}</select></div>
-        </article>`).join('') || '<div class="card note">Geen deals met dit filter.</div>'}
+        </article>`).join('') || (filter.q.trim() ? zoekOpPlatforms(filter.q, true) : '<div class="card note">Geen deals met dit filter.</div>')}
       </div>`;
     app.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { filter.status = b.dataset.st; lijst(); });
     $('#sort').value = filter.sort; $('#sort').onchange = e => { filter.sort = e.target.value; lijst(); };
@@ -399,6 +400,20 @@
 
   // ---------- Zoeken op de platforms ----------
   const IDEEEN = ['Stihl', 'Husqvarna', 'Makita', 'Hilti', 'Festool', 'trilplaat', 'aggregaat', 'kloofmachine', 'buitenboordmotor', 'iPad', 'MacBook', 'Vespa Sprint', 'VW Transporter', 'e-bike', 'moet weg', 'opruiming'];
+  const plusQ = q => encodeURIComponent(q.trim()).replace(/%20/g, '+');
+  function platformLinks(q, km) {
+    const m = km * 1000, leeg = !q.trim();
+    return {
+      mp: leeg ? 'https://www.marktplaats.nl/' : `https://www.marktplaats.nl/q/${plusQ(q)}/#distanceMeters:${m}|postcode:4823MC|sortBy:SORT_INDEX|sortOrder:DECREASING`,
+      h2: leeg ? 'https://www.2dehands.be/' : `https://www.2dehands.be/q/${plusQ(q)}/#distanceMeters:${m}|postcode:2320|sortBy:SORT_INDEX|sortOrder:DECREASING`,
+      fb: `https://www.facebook.com/marketplace/breda/search?query=${encodeURIComponent(q.trim())}&radius=${km}&sortBy=creation_time_descend`
+    };
+  }
+  function zoekOpPlatforms(q, geenDeals) {
+    const km = +(lees('df.zoek', { km: 75 }).km || 75), L = platformLinks(q, km);
+    return `<div class="card platzoek"><b>${geenDeals ? `"${esc(q)}" zit nog niet in je deals.` : `Meer "${esc(q)}" zoeken?`}</b> <span class="note">Zoek het binnen ${km} km van Breda op:</span>
+      <div class="bar" style="margin-bottom:0"><a class="btn" href="${esc(L.mp)}" target="_blank" rel="noopener">Marktplaats ↗</a><a class="btn ghost" href="${esc(L.h2)}" target="_blank" rel="noopener">2dehands ↗</a><a class="btn ghost" href="${esc(L.fb)}" target="_blank" rel="noopener">Facebook ↗</a></div></div>`;
+  }
   function zoeken() {
     const z = lees('df.zoek', { q: '', km: 75 });
     app.innerHTML = `
@@ -417,13 +432,9 @@
       <div class="card" style="margin-top:12px"><h2 class="k" style="margin-top:0">Ideeën die vaak geld opleveren</h2>
         <div class="filters" style="flex-wrap:wrap">${IDEEEN.map(t => `<button class="fchip" data-idee="${esc(t)}">${esc(t)}</button>`).join('')}</div>
       </div>`;
-    const plus = q => encodeURIComponent(q.trim()).replace(/%20/g, '+');
     const zet = () => {
       const q = $('#zq').value, km = +$('#zkm').value; schrijf('df.zoek', { q, km });
-      const m = km * 1000, leeg = !q.trim();
-      $('#zMP').href = leeg ? 'https://www.marktplaats.nl/' : `https://www.marktplaats.nl/q/${plus(q)}/#distanceMeters:${m}|postcode:4823MC|sortBy:SORT_INDEX|sortOrder:DECREASING`;
-      $('#z2H').href = leeg ? 'https://www.2dehands.be/' : `https://www.2dehands.be/q/${plus(q)}/#distanceMeters:${m}|postcode:2320|sortBy:SORT_INDEX|sortOrder:DECREASING`;
-      $('#zFB').href = `https://www.facebook.com/marketplace/breda/search?query=${encodeURIComponent(q.trim())}&radius=${km}&sortBy=creation_time_descend`;
+      const L = platformLinks(q, km); $('#zMP').href = L.mp; $('#z2H').href = L.h2; $('#zFB').href = L.fb;
     };
     $('#zq').oninput = zet; $('#zkm').onchange = zet;
     $('#zq').onkeydown = e => { if (e.key === 'Enter') { zet(); $('#zMP').click(); } };
