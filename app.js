@@ -328,13 +328,47 @@
     if ($('#reset')) $('#reset').onclick = e => bevestig(e.target, 'Nogmaals klikken: alles vervangen', () => { deals = JSON.parse(JSON.stringify(self.DEMO_DEALS)); bewaar(); location.hash = '#/'; });
   }
 
+  // ---------- Zoeken op de platforms ----------
+  const IDEEEN = ['Stihl', 'Husqvarna', 'Makita', 'Hilti', 'Festool', 'trilplaat', 'aggregaat', 'kloofmachine', 'buitenboordmotor', 'iPad', 'MacBook', 'Vespa Sprint', 'VW Transporter', 'e-bike', 'moet weg', 'opruiming'];
+  function zoeken() {
+    const z = lees('df.zoek', { q: '', km: 75 });
+    app.innerHTML = `
+      <div class="card"><h2 style="margin-top:0">Zoeken op Marktplaats, 2dehands en Facebook</h2>
+        <label>Wat zoek je?</label>
+        <input id="zq" value="${esc(z.q)}" placeholder="bv. Stihl MS 261, iPad, trilplaat" enterkeyhint="search">
+        <label>Afstand vanaf Breda</label>
+        <select id="zkm">${[25, 50, 75, 100, 150].map(k => `<option value="${k}" ${+z.km === k ? 'selected' : ''}>${k} km</option>`).join('')}</select>
+        <div class="bar">
+          <a class="btn" id="zMP" target="_blank" rel="noopener">Marktplaats ↗</a>
+          <a class="btn ghost" id="z2H" target="_blank" rel="noopener">2dehands ↗</a>
+          <a class="btn ghost" id="zFB" target="_blank" rel="noopener">Facebook ↗</a>
+        </div>
+        <p class="note">Opent de zoekresultaten, nieuwste eerst. Iets gevonden? Kopieer de link en kies <b>Beoordelen</b> om de winst uit te rekenen.</p>
+      </div>
+      <div class="card" style="margin-top:12px"><h2 class="k" style="margin-top:0">Ideeën die vaak geld opleveren</h2>
+        <div class="filters" style="flex-wrap:wrap">${IDEEEN.map(t => `<button class="fchip" data-idee="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+      </div>`;
+    const plus = q => encodeURIComponent(q.trim()).replace(/%20/g, '+');
+    const zet = () => {
+      const q = $('#zq').value, km = +$('#zkm').value; schrijf('df.zoek', { q, km });
+      const m = km * 1000, leeg = !q.trim();
+      $('#zMP').href = leeg ? 'https://www.marktplaats.nl/' : `https://www.marktplaats.nl/q/${plus(q)}/#distanceMeters:${m}|postcode:4823MC|sortBy:SORT_INDEX|sortOrder:DECREASING`;
+      $('#z2H').href = leeg ? 'https://www.2dehands.be/' : `https://www.2dehands.be/q/${plus(q)}/#distanceMeters:${m}|postcode:2320|sortBy:SORT_INDEX|sortOrder:DECREASING`;
+      $('#zFB').href = `https://www.facebook.com/marketplace/breda/search?query=${encodeURIComponent(q.trim())}&radius=${km}&sortBy=creation_time_descend`;
+    };
+    $('#zq').oninput = zet; $('#zkm').onchange = zet;
+    $('#zq').onkeydown = e => { if (e.key === 'Enter') { zet(); $('#zMP').click(); } };
+    app.querySelectorAll('[data-idee]').forEach(b => b.onclick = () => { $('#zq').value = b.dataset.idee; zet(); });
+    zet();
+  }
+
   // ---------- Router ----------
   function route() {
     const h = location.hash.slice(2).split('/');
     const v = h[0] || '';
     document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.v === (v === '' ? 'lijst' : v)));
     if (v === 'deal') detail(h[1]); else if (v === 'nieuw') formulier(); else if (v === 'bewerk') formulier(h[1]);
-    else if (v === 'instellingen') instellingen(); else lijst();
+    else if (v === 'instellingen') instellingen(); else if (v === 'zoek') zoeken(); else lijst();
     window.scrollTo(0, 0);
   }
   addEventListener('hashchange', route);
